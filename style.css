@@ -683,3 +683,10 @@ body.native .ntfy-only { display: none !important; }
 .stars-list .note .top { min-height: 28px; }
 .sr-date { margin-left: auto; padding: 1px 10px; border-radius: 999px; background: rgba(43, 42, 51, .14); font-size: 17px; white-space: nowrap; }
 .stars-list .stars-month { margin-bottom: -8px; }
+
+/* 3 filas de colores */
+.swatches { grid-template-columns: repeat(6, 1fr); }
+.note.dark, .note[style*="--note-ink"] { text-shadow: none; }
+.sheet[style*="--note-ink"] { --chip-on-fg: #23242c; }
+.sheet[style*="--note-ink"] .btn:not(.ghost) { color: #23242c; }
+.sheet[style*="--note-ink"] .btn:not(.ghost):active { color: #23242c; }

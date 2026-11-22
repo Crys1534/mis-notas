@@ -2,7 +2,11 @@
 (async () => {
   /* ================= Constantes ================= */
   const COLORS = ['#fff59d', '#ffb3d1', '#a5dcff', '#b8f0a6', '#ffc98a', '#d9c2ff',
-    '#ff9a8b', '#7fe3d3', '#dcef6e', '#ff8ad8', '#8fb2ff', '#f3eee0'];
+    '#ff9a8b', '#7fe3d3', '#dcef6e', '#ff8ad8', '#8fb2ff', '#f3eee0',
+    '#2b2d36', '#c4c7d0', '#b98a5e', '#ef5b5b', '#4f9d69', '#3b5ba5'];
+  const DARK_COLORS = [12, 15, 16, 17];            // negro, rojo, verde y azul fuertes: letra clara
+  const inkFor = i => (DARK_COLORS.includes(i) ? '#f7f5ef' : '');
+  const tint = (el, i) => { if (inkFor(i)) el.style.setProperty('--note-ink', inkFor(i)); else el.style.removeProperty('--note-ink'); };
   const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   const REPEATS = [
@@ -18,10 +22,21 @@
   const REMINDS = [
     { v: -1, l: 'Sin aviso' },
     { v: 0, l: 'A la hora' },
-    { v: 10, l: '10 min antes' },
+    { v: 15, l: '15 min antes' },
     { v: 60, l: '1 hora antes' },
-    { v: 1440, l: '1 día antes' }
+    { v: 1440, l: '1 día antes' },
+    { v: 10080, l: '1 semana antes' },
+    { v: 20160, l: '2 semanas antes' }
   ];
+  const REMIND_VALUES = [0, 15, 60, 1440, 10080, 20160];
+  const LEADS = { 0: 'Es ahora', 15: 'En 15 minutos', 60: 'En 1 hora', 1440: 'Mañana', 10080: 'En 1 semana', 20160: 'En 2 semanas' };
+  /* varios avisos por nota; las notas viejas (un solo aviso) se convierten solas */
+  const remindsOf = t => {
+    if (!t) return [];
+    let a = Array.isArray(t.reminds) ? t.reminds : (t.remind >= 0 ? [t.remind] : []);
+    a = a.map(m => (m === 10 ? 15 : m)).filter(m => REMIND_VALUES.includes(m));
+    return [...new Set(a)].sort((x, y) => x - y);
+  };
   const BOARDS = [
     { v: 'cork', l: 'Corcho', c: '#c9a36d' },
     { v: 'chalk', l: 'Pizarrón', c: '#2f4a3e' },
@@ -191,11 +206,11 @@
     }
     return false;
   }
-  function fireTime(t, ds) {
-    const [h, m] = (t.time || '09:00').split(':').map(Number);
+  function fireTime(t, ds, lead) {
+    const [h, mi] = (t.time || '09:00').split(':').map(Number);
     const d = parseYmd(ds);
-    d.setHours(h, m, 0, 0);
-    return d.getTime() - Math.max(0, t.remind) * 60e3;
+    d.setHours(h, mi, 0, 0);
+    return d.getTime() - Math.max(0, lead) * 60e3;
   }
 
   /* ================= Pegatinas (dibujo) ================= */
@@ -317,6 +332,7 @@
     const card = document.createElement('div');
     card.className = 'note' + (kind !== 'task' ? ' ' + kind : '') + (done ? ' done' : '') + (compact ? ' compact' : '') + (anim ? ' anim' : '');
     card.style.setProperty('--c', COLORS[t.color]);
+    tint(card, t.color);
     card.style.setProperty('--r', (((hash(t.id) % 50) - 25) / 10) + 'deg');
     card.setAttribute('role', 'button');
     card.tabIndex = 0;
@@ -375,7 +391,7 @@
     if (isLate(t, ds)) { const l = document.createElement('span'); l.className = 'late'; l.textContent = '¡atrasada!'; meta.append(l); }
     if (compact && subs.length) { const c = document.createElement('span'); c.textContent = `☑ ${subsDone.filter(id => subs.some(s => s.id === id)).length}/${subs.length}`; meta.append(c); }
     if (t.repeat !== 'none') { const r = document.createElement('span'); r.textContent = '🔁' + (compact ? '' : ' ' + REPEAT_TXT[t.repeat]); meta.append(r); }
-    if (t.remind >= 0) { const b = document.createElement('span'); b.textContent = '🔔'; meta.append(b); }
+    if (remindsOf(t).length) { const b = document.createElement('span'); b.textContent = '🔔'; meta.append(b); }
     card.append(meta);
 
     (t.stk || []).forEach(s => { const el = stickerEl(s); if (el) card.append(el); });
@@ -603,6 +619,26 @@
     });
   }
 
+  function buildRemindChips() {
+    const el = $('#f-remind');
+    el.innerHTML = '';
+    REMINDS.forEach(o => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const on = o.v === -1 ? ed.reminds.length === 0 : ed.reminds.includes(o.v);
+      b.className = 'chip' + (on ? ' on' : '');
+      b.textContent = o.l;
+      b.addEventListener('click', () => {
+        play('chip');
+        if (o.v === -1) ed.reminds = [];
+        else if (ed.reminds.includes(o.v)) ed.reminds = ed.reminds.filter(m => m !== o.v);
+        else ed.reminds = [...ed.reminds, o.v].sort((x, y) => x - y);
+        buildRemindChips();
+      });
+      el.append(b);
+    });
+  }
+
   function buildSwatches() {
     const box = $('#f-color');
     box.innerHTML = '';
@@ -613,7 +649,7 @@
       b.style.setProperty('--c', c);
       b.style.setProperty('--r', (i % 2 ? 4 : -4) + 'deg');
       b.setAttribute('aria-label', 'Color ' + (i + 1));
-      b.addEventListener('click', () => { play('swatch'); ed.color = i; editor.style.setProperty('--sheet', c); buildSwatches(); });
+      b.addEventListener('click', () => { play('swatch'); ed.color = i; editor.style.setProperty('--sheet', c); tint(editor, i); buildSwatches(); });
       box.append(b);
     });
   }
@@ -716,8 +752,8 @@
 
   function openEditor(t, ds, pre) {
     ed = t
-      ? { id: t.id, color: t.color, repeat: t.repeat, remind: t.remind, kind: kindOf(t), star: !!t.star }
-      : { id: null, color: Math.floor(Math.random() * COLORS.length), repeat: 'none', remind: 0, kind: (pre && pre.kind) || 'task', star: false, fromTodo: pre ? pre.fromTodo : null };
+      ? { id: t.id, color: t.color, repeat: t.repeat, reminds: remindsOf(t), kind: kindOf(t), star: !!t.star }
+      : { id: null, color: Math.floor(Math.random() * COLORS.length), repeat: 'none', reminds: [0], kind: (pre && pre.kind) || 'task', star: false, fromTodo: pre ? pre.fromTodo : null };
     const ttl = t ? t.title : (pre ? pre.title : '');
     $('#f-title').value = ttl;
     $('#stage-title').textContent = ttl;
@@ -729,14 +765,16 @@
     stk = t && t.stk ? t.stk.map(s => Object.assign({}, s)) : [];
     selStk = -1;
     editor.style.setProperty('--sheet', COLORS[ed.color]);
+    tint(editor, ed.color);
     const setKind = v => {
       ed.kind = v;
       $('#f-title').placeholder = KIND_PH[v];
       if (v === 'bday') { ed.repeat = 'yearly'; if (!ed.id) ed.color = 1; }
-      if (v !== 'task' && !ed.id && ed.remind === 0 && v === 'event') ed.remind = 60;
+      if (v === 'event' && !ed.id && ed.reminds.length === 1 && ed.reminds[0] === 0) ed.reminds = [60];
       editor.style.setProperty('--sheet', COLORS[ed.color]);
+      tint(editor, ed.color);
       buildChips($('#f-repeat'), REPEATS, () => ed.repeat, x => { ed.repeat = x; });
-      buildChips($('#f-remind'), REMINDS, () => ed.remind, x => { ed.remind = x; });
+      buildRemindChips();
       buildSwatches();
       $('#d-subs').style.display = v === 'task' ? '' : 'none';
       $('#f-star-wrap').style.display = v === 'event' ? '' : 'none';
@@ -747,7 +785,7 @@
     $('#f-star-wrap').style.display = ed.kind === 'event' ? '' : 'none';
     buildChips($('#f-star'), [{ v: false, l: '☆ Normal' }, { v: true, l: '⭐ Destacado' }], () => ed.star, v => { ed.star = v; });
     buildChips($('#f-repeat'), REPEATS, () => ed.repeat, v => { ed.repeat = v; });
-    buildChips($('#f-remind'), REMINDS, () => ed.remind, v => { ed.remind = v; });
+    buildRemindChips();
     buildSwatches();
     renderSubsEdit();
     renderStage();
@@ -774,7 +812,7 @@
     const time = $('#f-time').value || '';
     const subs = ed.kind !== 'task' ? [] : edSubs.filter(s => s.t.trim()).map(s => ({ id: s.id, t: s.t.trim().slice(0, 60) }));
     const data = {
-      kind: ed.kind, star: ed.kind === 'event' && !!ed.star, title, date, time, repeat: ed.repeat, remind: ed.remind, color: ed.color,
+      kind: ed.kind, star: ed.kind === 'event' && !!ed.star, title, date, time, repeat: ed.repeat, reminds: ed.reminds.slice(), color: ed.color,
       subs, stk: stk.map(s => Object.assign({}, s))
     };
 
@@ -946,15 +984,14 @@
     const base = new Date();
     base.setHours(0, 0, 0, 0);
     for (const t of tasks) {
-      if (t.remind < 0) continue;
-      for (let i = 0; i <= NATIVE_DAYS; i++) {
+      for (const m of remindsOf(t)) for (let i = 0; i <= NATIVE_DAYS + 14; i++) {
         const d = new Date(base);
         d.setDate(d.getDate() + i);
         const ds = ymd(d);
         if (!occursOn(t, ds) || (isTask(t) && isDone(t, ds))) continue;
-        const fireAt = fireTime(t, ds);
-        if (fireAt < now + 5e3) continue;
-        list.push({ fireAt, title: (KIND_ICON[kindOf(t)] || '📝') + ' ' + t.title.slice(0, 100), body: bodyFor(t, ds) });
+        const fireAt = fireTime(t, ds, m);
+        if (fireAt < now + 5e3 || fireAt > now + NATIVE_DAYS * 864e5) continue;
+        list.push({ fireAt, title: (KIND_ICON[kindOf(t)] || '📝') + ' ' + t.title.slice(0, 100), body: bodyFor(t, ds, m) });
       }
     }
     list.sort((a, b) => a.fireAt - b.fireAt);
@@ -978,9 +1015,9 @@
     save('pn.sent', sent);
   }
 
-  function bodyFor(t, ds) {
+  function bodyFor(t, ds, m) {
     const d = parseYmd(ds);
-    const lead = { 0: 'Es ahora', 10: 'En 10 minutos', 60: 'En 1 hora', 1440: 'Mañana' }[t.remind] || 'Recordatorio';
+    const lead = LEADS[m] || 'Recordatorio';
     return `${lead} · ${DAYS[d.getDay()]} ${d.getDate()} de ${MONTHS[d.getMonth()]} · ${t.time || 'todo el día'}`;
   }
 
@@ -997,19 +1034,18 @@
       const base = new Date();
       base.setHours(0, 0, 0, 0);
       for (const t of tasks) {
-        if (t.remind < 0) continue;
-        for (let i = -1; i <= 4; i++) {
+        for (const m of remindsOf(t)) for (let i = -1; i <= 16; i++) {
           const d = new Date(base);
           d.setDate(d.getDate() + i);
           const ds = ymd(d);
           if (!occursOn(t, ds) || isDone(t, ds)) continue;
-          const fireAt = fireTime(t, ds);
+          const fireAt = fireTime(t, ds, m);
           if (fireAt < now + MIN_AHEAD || fireAt > horizon) continue;
-          const seq = `${t.id}_${ds}`;
+          const seq = `${t.id}_${ds}_${m}`;
           if (sent[seq] === fireAt) continue;
           try {
             if (sent[seq]) await ntfyDelete(seq);
-            await ntfyPost(seq, { title: '📝 ' + t.title.slice(0, 100), body: bodyFor(t, ds), fireAt });
+            await ntfyPost(seq, { title: '📝 ' + t.title.slice(0, 100), body: bodyFor(t, ds, m), fireAt });
             sent[seq] = fireAt;
             save('pn.sent', sent);
           } catch (e) { /* sin internet: se reintenta luego */ }
@@ -1204,7 +1240,7 @@
       date: x.date,
       time: /^\d{2}:\d{2}$/.test(x.time || '') ? x.time : '',
       repeat: REPEAT_KEYS.includes(x.repeat) ? x.repeat : 'none',
-      remind: [-1, 0, 10, 60, 1440].includes(x.remind) ? x.remind : -1,
+      reminds: remindsOf(x),
       color: Number.isInteger(x.color) && x.color >= 0 && x.color < COLORS.length ? x.color : 0,
       done: x.done && typeof x.done === 'object' ? x.done : {},
       sdone: x.sdone && typeof x.sdone === 'object' ? x.sdone : {},
