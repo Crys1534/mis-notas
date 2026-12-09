@@ -198,6 +198,22 @@
   </section>
 
   <section>
+    <h4>☁️ Sincronizar mis aparatos</h4>
+    <p class="hint">Usa el <b>mismo código</b> en tu celular, tablet y PC y tus notas se mantienen iguales en todos. En el primero, toca <b>Crear código</b>, luego <b>Activar</b>. En los demás, escribe ese código y toca <b>Activar</b>.</p>
+    <div class="topic">
+      <input id="s-sync-code" placeholder="Tu código de sincronización" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off">
+      <button id="s-sync-copy" class="btn small" type="button">Copiar</button>
+    </div>
+    <div class="row-actions">
+      <button id="s-sync-gen" class="btn small ghost" type="button">Crear código</button>
+      <button id="s-sync-on" class="btn small" type="button">Activar</button>
+      <button id="s-sync-off" class="btn small ghost" type="button">Apagar</button>
+    </div>
+    <p id="s-sync-status" class="hint"></p>
+    <p class="hint">El código funciona como contraseña: quien lo tenga puede ver tus notas. No lo compartas. Los avisos se programan en cada aparato por separado.</p>
+  </section>
+
+  <section>
     <h4>🖼 Fondo del tablero</h4>
     <div id="s-board" class="boards"></div>
   </section>

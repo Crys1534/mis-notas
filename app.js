@@ -63,7 +63,7 @@
   const todayStr = () => ymd(new Date());
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
   const load = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } };
-  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin espacio */ } mirrorSoon(); };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin espacio */ } mirrorSoon(); if (k === 'pn.tasks' || k === 'pn.todos' || k === 'pn.cstk') syncSoon(); };
   const newId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
   const num = (v, a, b, fb) => (typeof v === 'number' && isFinite(v) ? Math.min(b, Math.max(a, v)) : fb);
@@ -146,7 +146,7 @@
   /* ================= Estado ================= */
   let tasks = load('pn.tasks', []);
   let settings = Object.assign(
-    { theme: 'auto', topic: '', remindersOn: true, board: 'cork', view: 'month', sound: true, volume: 'mid', vibrate: true },
+    { theme: 'auto', topic: '', remindersOn: true, board: 'cork', view: 'month', sound: true, volume: 'mid', vibrate: true, syncCode: '' },
     load('pn.settings', {})
   );
   if (!BOARDS.some(b => b.v === settings.board)) settings.board = 'cork';
@@ -1094,8 +1094,26 @@
     });
   }
 
+  function bindSync() {
+    $('#s-sync-gen').addEventListener('click', () => { play('chip'); $('#s-sync-code').value = newSyncCode(); });
+    $('#s-sync-copy').addEventListener('click', () => {
+      const v = $('#s-sync-code').value;
+      if (!v) { play('error'); return; }
+      try { navigator.clipboard.writeText(v); toast('Código copiado'); play('pop'); } catch (e) { $('#s-sync-code').select(); }
+    });
+    $('#s-sync-on').addEventListener('click', () => {
+      const v = $('#s-sync-code').value.trim();
+      if (!/^[A-Za-z0-9_-]{12,60}$/.test(v)) { play('error'); toast('El código debe tener 12 letras o números como mínimo'); return; }
+      settings.syncCode = v; persistSettings(); play('tada'); syncStart(); renderSettings();
+    });
+    $('#s-sync-off').addEventListener('click', () => {
+      settings.syncCode = ''; persistSettings(); syncStop(); play('uncheck'); renderSettings();
+    });
+  }
   function renderSettings() {
     $('#s-topic').value = settings.topic;
+    $('#s-sync-code').value = settings.syncCode || '';
+    $('#s-sync-status').textContent = settings.syncCode ? (syncInfo || '') : 'La sincronización está apagada.';
     buildChips($('#s-theme'), THEMES, () => settings.theme, v => { settings.theme = v; persistSettings(); applyTheme(); });
     buildChips($('#s-remind-on'), [{ v: true, l: 'Avisos activados' }, { v: false, l: 'Desactivados' }], () => settings.remindersOn, v => {
       settings.remindersOn = v;
@@ -1597,6 +1615,7 @@
   $('#s-close').addEventListener('click', closeSheets);
   $('#s-test').addEventListener('click', sendTest);
   $('#s-copy').addEventListener('click', copyTopic);
+  bindSync();
   $('#s-save-topic').addEventListener('click', saveTopic);
   $('#s-export').addEventListener('click', exportData);
   $('#s-import').addEventListener('click', () => $('#s-file').click());
@@ -1611,6 +1630,139 @@
   });
   setInterval(syncReminders, 30 * 60e3);
 
+  /* ================= Sincronizar aparatos (Firebase) ================= */
+  const FB_CFG = {
+    apiKey: 'AIzaSyBnX__R6A6lQw_KuzZxqHRkzZyj10S_4wU', authDomain: 'aula-virtual-79e4d.firebaseapp.com',
+    projectId: 'aula-virtual-79e4d', storageBucket: 'aula-virtual-79e4d.firebasestorage.app',
+    messagingSenderId: '384731632952', appId: '1:384731632952:web:9b4facff98bc7f6ebf5dcd'
+  };
+  const FB_VER = '10.12.2';
+  var syncDb = null, syncUnsub = null, syncTimer = 0, syncBusy = false, syncAgain = false, syncInfo = '';
+  var syncMeta = load('pn.syncmeta', {});          // { clave: { ts, h } } lo último que ya estaba sincronizado
+  const hashOf = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return String(h); };
+  const loadScript = src => new Promise((ok, no) => {
+    const el = document.createElement('script');
+    el.src = src; el.onload = ok; el.onerror = () => no(new Error('red'));
+    document.head.append(el);
+  });
+  async function fbReady() {
+    if (!window.firebase) {
+      await loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-compat.js`);
+      await loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-firestore-compat.js`);
+    }
+    return window.firebase.apps.find(a => a.name === 'calendario') || window.firebase.initializeApp(FB_CFG, 'calendario');
+  }
+  const syncCol = () => syncDb.collection('calendario_sync').doc(settings.syncCode).collection('items');
+  function setSync(kind, err) {
+    if (kind === 'ok') syncInfo = '✅ Sincronizado. Los cambios se comparten con tus otros aparatos.';
+    else if (kind === 'wait') syncInfo = 'Conectando…';
+    else if (err && err.code === 'permission-denied') syncInfo = '⚠️ Firebase no me deja guardar aquí. Falta permitir la colección "calendario_sync" en las reglas de Firestore.';
+    else syncInfo = '📡 Sin conexión por ahora. Se sincroniza solo cuando vuelva internet.';
+    const el = $('#s-sync-status');
+    if (el) el.textContent = settings.syncCode ? syncInfo : '';
+  }
+  function syncItems() {
+    const o = {};
+    tasks.forEach(t => { o['t_' + t.id] = JSON.stringify(t); });
+    todos.forEach(x => { o['o_' + x.id] = JSON.stringify(x); });
+    Object.keys(cstk).forEach(k => { if (cstk[k] && cstk[k].length) o['c_' + k] = JSON.stringify(cstk[k]); });
+    return o;
+  }
+  function syncSoon() {
+    if (!syncDb) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncPush, 700);
+  }
+  async function syncPush() {
+    if (!syncDb) return;
+    if (syncBusy) { syncAgain = true; return; }
+    syncBusy = true;
+    try {
+      const cur = syncItems(), writes = [];
+      Object.keys(cur).forEach(k => {
+        const h = hashOf(cur[k]);
+        if (!syncMeta[k] || syncMeta[k].h !== h) writes.push({ k, doc: { data: cur[k], ts: Date.now(), del: false }, h });
+      });
+      Object.keys(syncMeta).forEach(k => {
+        if (!(k in cur) && syncMeta[k].h !== 'del') writes.push({ k, doc: { data: '', ts: Date.now(), del: true }, h: 'del' });
+      });
+      for (let i = 0; i < writes.length; i += 300) {
+        const part = writes.slice(i, i + 300), batch = syncDb.batch();
+        part.forEach(w => batch.set(syncCol().doc(w.k), w.doc));
+        await batch.commit();
+        part.forEach(w => { syncMeta[w.k] = { ts: w.doc.ts, h: w.h }; });
+      }
+      if (writes.length) save('pn.syncmeta', syncMeta);
+      setSync('ok');
+    } catch (e) { setSync('err', e); }
+    finally { syncBusy = false; if (syncAgain) { syncAgain = false; syncSoon(); } }
+  }
+  function syncApplyOne(k, text, del) {
+    const kind = k.slice(0, 2), id = k.slice(2);
+    if (kind === 't_') {
+      tasks = tasks.filter(t => t.id !== id);
+      if (!del) { const x = cleanTask(JSON.parse(text)); if (x) { tasks.push(x); return JSON.stringify(x); } }
+      else cancelTask(id);
+    } else if (kind === 'o_') {
+      todos = todos.filter(t => t.id !== id);
+      if (!del) {
+        const x = JSON.parse(text);
+        if (x && typeof x.t === 'string') {
+          const y = { id, t: x.t.slice(0, 100), done: !!x.done, created: x.created || Date.now() };
+          todos.push(y); return JSON.stringify(y);
+        }
+      }
+    } else if (kind === 'c_') {
+      if (!/^\d{4}-\d{2}$/.test(id)) return null;
+      if (del) delete cstk[id];
+      else { cstk[id] = cleanStk(JSON.parse(text)); return JSON.stringify(cstk[id]); }
+    }
+    return null;
+  }
+  function syncApply(snap) {
+    let n = 0;
+    snap.docChanges().forEach(ch => {
+      const d = ch.doc;
+      if (ch.type === 'removed' || d.metadata.hasPendingWrites) return;
+      const k = d.id, v = d.data(), m = syncMeta[k];
+      if (!v || (m && m.ts >= v.ts)) return;
+      try {
+        const mine = syncApplyOne(k, v.data, !!v.del);
+        syncMeta[k] = { ts: v.ts, h: v.del || mine == null ? 'del' : hashOf(mine) };
+        n++;
+      } catch (e) { /* un dato dañado no debe parar los demás */ }
+    });
+    if (n) {
+      persist(); persistTodos(); persistCstk();
+      save('pn.syncmeta', syncMeta);
+      render();
+      syncReminders();
+    }
+  }
+  function syncStop() {
+    if (syncUnsub) { try { syncUnsub(); } catch (e) { } }
+    syncUnsub = null; syncDb = null;
+  }
+  async function syncStart() {
+    syncStop();
+    if (!settings.syncCode) return;
+    setSync('wait');
+    try {
+      const app = await fbReady();
+      syncDb = app.firestore();
+      let first = true;
+      syncUnsub = syncCol().onSnapshot(snap => {
+        syncApply(snap);
+        if (first) { first = false; syncPush(); } else setSync('ok');
+      }, err => setSync('err', err));
+    } catch (e) { setSync('err', e); }
+  }
+  const newSyncCode = () => {
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789', r = new Uint32Array(20);
+    crypto.getRandomValues(r);
+    return Array.from(r, x => abc[x % abc.length]).join('');
+  };
+
   /* ================= Inicio ================= */
   applyTheme();
   applyBoard();
@@ -1623,6 +1775,7 @@
   render();
   syncReminders();
   mirrorNow();
+  if (settings.syncCode) syncStart();
   askPersist().then(v => { storage.persisted = v; });
   if (storage.restored) setTimeout(() => toast('Recuperé tus datos guardados 💾'), 500);
 
