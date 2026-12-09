@@ -270,6 +270,28 @@
           m.append(more);
         }
         cell.append(m);
+        /* pantallas grandes: post-its chiquitos con texto pegados en el día */
+        const cps = document.createElement('span');
+        cps.className = 'cps';
+        const shown = list.length > 3 ? 2 : 3;
+        list.slice(0, shown).forEach((t, j) => {
+          const k = kindOf(t);
+          const c = document.createElement('span');
+          c.className = 'cp' + (k === 'task' && isDone(t, ds) ? ' done' : '');
+          c.style.setProperty('--c', COLORS[t.color]);
+          c.style.setProperty('--r', (((i * 7 + j * 5) % 5) - 2) * 0.7 + 'deg');
+          if (inkFor(t.color)) c.style.color = inkFor(t.color);
+          c.textContent = (k === 'bday' ? '🎂 ' : k === 'event' ? '📌' + (t.star ? '⭐' : '') + ' ' : '') + t.title;
+          cps.append(c);
+        });
+        if (list.length > shown) {
+          const mo = document.createElement('span');
+          mo.className = 'cp-more';
+          mo.textContent = `+${list.length - shown} más`;
+          cps.append(mo);
+        }
+        cell.append(cps);
+        cell.classList.add('has');
       }
       grid.append(cell);
     }

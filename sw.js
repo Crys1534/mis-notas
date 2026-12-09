@@ -1,6 +1,6 @@
 // Service worker: deja la app funcionar sin internet.
 // Si cambias algún archivo, sube el número de versión para que el celular se actualice.
-const VERSION = 'calendario-v9';
+const VERSION = 'calendario-v10';
 const SHELL = [
   './',
   './index.html',
