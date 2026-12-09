@@ -1663,7 +1663,11 @@
   };
   const FB_VER = '10.12.2';
   var syncDb = null, syncUnsub = null, syncTimer = 0, syncBusy = false, syncAgain = false, syncInfo = '';
-  var syncMeta = load('pn.syncmeta', {});          // { clave: { ts, h } } lo último que ya estaba sincronizado
+  /* lo último que ya estaba sincronizado, por código: { code, items: { clave: { ts, h } } } */
+  var syncStore = load('pn.syncmeta', {});
+  if (!syncStore || typeof syncStore.code !== 'string' || !syncStore.items) syncStore = { code: '', items: {} };
+  var syncMeta = syncStore.items;
+  const saveSyncMeta = () => save('pn.syncmeta', { code: syncStore.code, items: syncMeta });
   const hashOf = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return String(h); };
   const loadScript = src => new Promise((ok, no) => {
     const el = document.createElement('script');
@@ -1717,7 +1721,7 @@
         await batch.commit();
         part.forEach(w => { syncMeta[w.k] = { ts: w.doc.ts, h: w.h }; });
       }
-      if (writes.length) save('pn.syncmeta', syncMeta);
+      if (writes.length) saveSyncMeta();
       setSync('ok');
     } catch (e) { setSync('err', e); }
     finally { syncBusy = false; if (syncAgain) { syncAgain = false; syncSoon(); } }
@@ -1759,7 +1763,7 @@
     });
     if (n) {
       persist(); persistTodos(); persistCstk();
-      save('pn.syncmeta', syncMeta);
+      saveSyncMeta();
       render();
       syncReminders();
     }
@@ -1771,6 +1775,11 @@
   async function syncStart() {
     syncStop();
     if (!settings.syncCode) return;
+    if (syncStore.code !== settings.syncCode) {       // código nuevo: hay que subir todo otra vez
+      syncStore = { code: settings.syncCode, items: {} };
+      syncMeta = syncStore.items;
+      saveSyncMeta();
+    }
     setSync('wait');
     try {
       const app = await fbReady();
