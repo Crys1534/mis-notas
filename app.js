@@ -281,7 +281,10 @@
           c.style.setProperty('--c', COLORS[t.color]);
           c.style.setProperty('--r', (((i * 7 + j * 5) % 5) - 2) * 0.7 + 'deg');
           if (inkFor(t.color)) c.style.color = inkFor(t.color);
-          c.textContent = (k === 'bday' ? '🎂 ' : k === 'event' ? '📌' + (t.star ? '⭐' : '') + ' ' : '') + t.title;
+          const tx = document.createElement('span');
+          tx.className = 'cpt';
+          tx.textContent = (k === 'bday' ? '🎂 ' : k === 'event' ? '📌' + (t.star ? '⭐' : '') + ' ' : '') + t.title;
+          c.append(tx);
           cps.append(c);
         });
         if (list.length > shown) {
