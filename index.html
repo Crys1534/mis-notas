@@ -54,6 +54,7 @@
       <h2 id="day-title"></h2>
       <div id="progress" class="progress"></div>
     </div>
+    <div id="day-hol" class="day-hol" hidden></div>
     <div id="notes" class="notes"></div>
   </section>
 
@@ -110,6 +111,11 @@
 
 <button id="fab" class="fab" type="button" aria-label="Nueva nota">+</button>
 <div id="backdrop" class="backdrop"></div>
+<div id="quick" class="quick" hidden>
+  <div id="quick-head" class="quick-head"></div>
+  <div id="quick-list" class="quick-list"></div>
+  <button id="quick-more" class="quick-more" type="button">✏️ Otra nota…</button>
+</div>
 
 <!-- Hoja para crear / editar una nota -->
 <div id="editor" class="sheet" role="dialog" aria-modal="true" aria-label="Nota">
@@ -211,6 +217,18 @@
     </div>
     <p id="s-sync-status" class="hint"></p>
     <p class="hint">El código funciona como contraseña: quien lo tenga puede ver tus notas. No lo compartas. Los avisos se programan en cada aparato por separado.</p>
+  </section>
+
+  <section>
+    <h4>📌 Postits rápidos</h4>
+    <p class="hint">Mantén presionado (o clic sostenido) un día del calendario y aparecen estos postits para pegarlos al instante. Toca el cuadro de color para cambiarlo y el ⭐ para que salgan destacados.</p>
+    <div id="s-quick" class="q-edit"></div>
+  </section>
+
+  <section>
+    <h4>🇲🇽 Feriados</h4>
+    <div id="s-holidays" class="chips"></div>
+    <p class="hint">Los días de descanso oficial salen en verde; las demás fechas especiales (Día de Muertos, Día de las Madres…) salen en un tono suave.</p>
   </section>
 
   <section>

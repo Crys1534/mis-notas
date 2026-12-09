@@ -146,7 +146,7 @@
   /* ================= Estado ================= */
   let tasks = load('pn.tasks', []);
   let settings = Object.assign(
-    { theme: 'auto', topic: '', remindersOn: true, board: 'cork', view: 'month', sound: true, volume: 'mid', vibrate: true, syncCode: '' },
+    { theme: 'auto', topic: '', remindersOn: true, board: 'cork', view: 'month', sound: true, volume: 'mid', vibrate: true, syncCode: '', holidays: true, quick: null },
     load('pn.settings', {})
   );
   if (!BOARDS.some(b => b.v === settings.board)) settings.board = 'cork';
@@ -156,6 +156,10 @@
   let cstk = load('pn.cstk', {});          // pegatinas del calendario por mes: { '2026-10': [...] }
   if (!Array.isArray(todos)) todos = [];
   if (!cstk || typeof cstk !== 'object' || Array.isArray(cstk)) cstk = {};
+  if (!Array.isArray(settings.quick)) settings.quick = [
+    { title: 'Me enfermé', kind: 'event', star: true, color: 3 },
+    { title: 'TPzzz', kind: 'event', star: false, color: 7 }
+  ];
   if (!settings.topic) { settings.topic = genTopic(); }
   save('pn.settings', settings);
 
@@ -225,6 +229,57 @@
   }
   const hasCat = t => (t.stk || []).some(s => window.STK && window.STK.byId[s.k] && window.STK.byId[s.k].snd === 'cat');
 
+
+  /* ================= Feriados de México ================= */
+  const holCache = {};
+  function easterOf(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(y, mo - 1, da);
+  }
+  function nthDow(y, m, dow, n) {            // n-ésimo día de la semana (0=domingo) del mes m
+    const first = new Date(y, m, 1);
+    return new Date(y, m, 1 + ((dow - first.getDay() + 7) % 7) + (n - 1) * 7);
+  }
+  function holidaysOf(y) {
+    if (holCache[y]) return holCache[y];
+    const H = {};
+    const add = (d, n, e, off) => { H[ymd(d)] = { n, e, off }; };
+    // descansos oficiales (Ley Federal del Trabajo)
+    add(new Date(y, 0, 1), 'Año Nuevo', '🎆', true);
+    add(nthDow(y, 1, 1, 1), 'Día de la Constitución', '📜', true);
+    add(nthDow(y, 2, 1, 3), 'Natalicio de Benito Juárez', '🇲🇽', true);
+    add(new Date(y, 4, 1), 'Día del Trabajo', '🛠️', true);
+    add(new Date(y, 8, 16), 'Independencia de México', '🇲🇽', true);
+    add(nthDow(y, 10, 1, 3), 'Revolución Mexicana', '🇲🇽', true);
+    if (y >= 2024 && (y - 2024) % 6 === 0) add(new Date(y, 11, 1), 'Transmisión del Poder Ejecutivo', '🇲🇽', true);
+    add(new Date(y, 11, 25), 'Navidad', '🎄', true);
+    // fechas que mucha gente celebra o descansa
+    const e = easterOf(y);
+    add(new Date(y, e.getMonth(), e.getDate() - 3), 'Jueves Santo', '✝️', false);
+    add(new Date(y, e.getMonth(), e.getDate() - 2), 'Viernes Santo', '✝️', false);
+    add(new Date(y, 0, 6), 'Día de Reyes', '👑', false);
+    add(new Date(y, 1, 2), 'Día de la Candelaria', '🕯️', false);
+    add(new Date(y, 1, 14), 'Día del Amor y la Amistad', '💝', false);
+    add(new Date(y, 2, 8), 'Día de la Mujer', '💜', false);
+    add(new Date(y, 3, 30), 'Día del Niño', '🧸', false);
+    add(new Date(y, 4, 5), 'Batalla de Puebla', '🇲🇽', false);
+    add(new Date(y, 4, 10), 'Día de las Madres', '💐', false);
+    add(nthDow(y, 5, 0, 3), 'Día del Padre', '👔', false);
+    add(new Date(y, 8, 15), 'Grito de Independencia', '🔔', false);
+    add(new Date(y, 10, 1), 'Día de Todos los Santos', '🕯️', false);
+    add(new Date(y, 10, 2), 'Día de Muertos', '💀', false);
+    add(new Date(y, 11, 12), 'Día de la Virgen de Guadalupe', '🌹', false);
+    add(new Date(y, 11, 24), 'Nochebuena', '🎁', false);
+    add(new Date(y, 11, 28), 'Día de los Santos Inocentes', '🤡', false);
+    add(new Date(y, 11, 31), 'Nochevieja', '🥂', false);
+    holCache[y] = H;
+    return H;
+  }
+  const holOn = ds => (settings.holidays === false ? null : (holidaysOf(+ds.slice(0, 4))[ds] || null));
+
   /* ================= Render: calendario ================= */
   function renderCalendar() {
     $('#month-title').textContent = `${MONTHS[viewM]} ${viewY}`;
@@ -250,6 +305,15 @@
       n.className = 'n';
       n.textContent = d.getDate();
       cell.append(n);
+      const hd = holOn(ds);
+      if (hd) {
+        cell.classList.add(hd.off ? 'hol' : 'obs');
+        const hl = document.createElement('span');
+        hl.className = 'hl';
+        hl.textContent = `${hd.e} ${hd.n}`;
+        cell.append(hl);
+        cell.title = hd.n + (hd.off ? ' (descanso oficial)' : '');
+      }
 
       const list = tasksOn(ds);
       if (list.length) {
@@ -432,6 +496,10 @@
     const isToday = sel === todayStr();
     $('#day-title').textContent = (isToday ? 'Hoy · ' : '') + cap(DAYS[d.getDay()]) + ` ${d.getDate()} de ${MONTHS[d.getMonth()]}`;
 
+    const hb = $('#day-hol'), hd = holOn(sel);
+    hb.hidden = !hd;
+    if (hd) { hb.className = 'day-hol' + (hd.off ? ' off' : ''); hb.textContent = `${hd.e} ${hd.n}${hd.off ? ' · descanso oficial' : ''}`; }
+
     const list = tasksOn(sel).sort(byTime);
     const tl = list.filter(isTask);
     const doneN = tl.filter(t => isDone(t, sel)).length;
@@ -501,6 +569,8 @@
       dd.className = 'dd';
       dd.textContent = day.getDate();
       head.append(dn, dd);
+      const wh = holOn(ds);
+      if (wh) { col.classList.add(wh.off ? 'hol' : 'obs'); head.title = wh.n; const wl = document.createElement('span'); wl.className = 'whl'; wl.textContent = wh.e; head.append(wl); }
 
       const box = document.createElement('div');
       box.className = 'col-notes';
@@ -1135,6 +1205,36 @@
       settings.syncCode = ''; persistSettings(); syncStop(); play('uncheck'); renderSettings();
     });
   }
+
+  function renderQuickEditor() {
+    const box = $('#s-quick');
+    box.innerHTML = '';
+    settings.quick.forEach((q, i) => {
+      const row = document.createElement('div');
+      row.className = 'q-row';
+      const col = document.createElement('button');
+      col.type = 'button'; col.className = 'q-col'; col.style.background = COLORS[q.color]; col.setAttribute('aria-label', 'Cambiar color');
+      col.addEventListener('click', () => { q.color = (q.color + 1) % 12; persistSettings(); col.style.background = COLORS[q.color]; play('chip'); });
+      const inp = document.createElement('input');
+      inp.value = q.title; inp.maxLength = 40; inp.setAttribute('aria-label', 'Texto del postit');
+      inp.addEventListener('input', () => { q.title = inp.value.slice(0, 40); persistSettings(); });
+      const st = document.createElement('button');
+      st.type = 'button'; st.className = 'q-star' + (q.star ? ' on' : ''); st.textContent = '⭐'; st.setAttribute('aria-label', 'Destacado');
+      st.addEventListener('click', () => { q.star = !q.star; q.kind = 'event'; persistSettings(); st.classList.toggle('on', q.star); play('chip'); });
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'q-del'; del.textContent = '✕'; del.setAttribute('aria-label', 'Quitar');
+      del.addEventListener('click', () => { settings.quick.splice(i, 1); persistSettings(); renderQuickEditor(); play('peel'); });
+      row.append(col, inp, st, del);
+      box.append(row);
+    });
+    if (settings.quick.length < 8) {
+      const add = document.createElement('button');
+      add.type = 'button'; add.className = 'btn small ghost'; add.textContent = '+ Agregar postit';
+      add.addEventListener('click', () => { settings.quick.push({ title: 'Nuevo', kind: 'event', star: false, color: settings.quick.length % 12 }); persistSettings(); renderQuickEditor(); play('pop'); });
+      box.append(add);
+    }
+  }
+
   function renderSettings() {
     $('#s-topic').value = settings.topic;
     $('#s-sync-code').value = settings.syncCode || '';
@@ -1158,6 +1258,10 @@
       settings.vibrate = v; persistSettings();
       if (v) buzz(40);
     });
+    buildChips($('#s-holidays'), [{ v: true, l: '🇲🇽 Mostrar feriados' }, { v: false, l: 'Ocultarlos' }], () => settings.holidays !== false, v => {
+      settings.holidays = v; persistSettings(); render();
+    });
+    renderQuickEditor();
     renderBoards();
 
     const sfx = $('#s-board-sfx');
@@ -1498,12 +1602,78 @@
   $('#grid').addEventListener('click', e => {
     const c = e.target.closest('.cell');
     if (!c || decoMode) return;
+    if (lpBlock) { lpBlock = false; return; }
     play('tap');
     sel = c.dataset.date;
     const d = parseYmd(sel);
     if (d.getMonth() !== viewM) { viewY = d.getFullYear(); viewM = d.getMonth(); }
     render();
   });
+
+  /* ================= Mantener presionado un día: postits rápidos ================= */
+  const quickEl = $('#quick');
+  let quickDate = '', lp = null, lpBlock = false;
+  function closeQuick() { quickEl.hidden = true; quickDate = ''; }
+  function openQuick(cell) {
+    const ds = cell.dataset.date, d = parseYmd(ds);
+    quickDate = ds;
+    $('#quick-head').textContent = `📌 ${cap(DAYS[d.getDay()])} ${d.getDate()} de ${MONTHS[d.getMonth()]}`;
+    const list = $('#quick-list');
+    list.innerHTML = '';
+    settings.quick.forEach(q => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'q-note';
+      b.style.setProperty('--c', COLORS[q.color] || COLORS[0]);
+      if (inkFor(q.color)) b.style.color = inkFor(q.color);
+      b.textContent = (q.kind === 'event' ? '📌' + (q.star ? '⭐' : '') + ' ' : '') + q.title;
+      b.addEventListener('click', () => {
+        tasks.push({
+          id: newId(), done: {}, sdone: {}, created: Date.now(), kind: q.kind || 'event', star: q.kind === 'event' && !!q.star,
+          title: q.title, date: ds, time: '', repeat: 'none', reminds: [], color: q.color || 0, subs: [], stk: []
+        });
+        persist();
+        sel = ds;
+        closeQuick();
+        render();
+        play('paste');
+        buzz(15);
+        toast(`${q.title} pegado en ${d.getDate()} de ${MONTHS[d.getMonth()]} 📌`);
+      });
+      list.append(b);
+    });
+    quickEl.hidden = false;
+    const r = cell.getBoundingClientRect(), w = quickEl.offsetWidth, h = quickEl.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2, y = r.bottom + 6;
+    if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
+    x = Math.max(8, Math.min(innerWidth - w - 8, x));
+    quickEl.style.left = x + 'px';
+    quickEl.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + 'px';
+    lpBlock = true;
+    buzz(30);
+    play('pop');
+  }
+  $('#quick-more').addEventListener('click', () => { const ds = quickDate; closeQuick(); sel = ds; openEditor(null, ds); });
+  const lpCancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+  $('#grid').addEventListener('pointerdown', e => {
+    lpBlock = false;
+    const c = e.target.closest('.cell');
+    if (!c || decoMode || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    lpCancel();
+    lp = { x: e.clientX, y: e.clientY, c, t: setTimeout(() => { const cc = lp && lp.c; lp = null; if (cc) openQuick(cc); }, 500) };
+  });
+  $('#grid').addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('#grid').addEventListener(ev, lpCancel));
+  $('#grid').addEventListener('contextmenu', e => {
+    const c = e.target.closest('.cell');
+    if (!c) return;
+    e.preventDefault();
+    if (!decoMode && quickEl.hidden) openQuick(c);
+  });
+  document.addEventListener('pointerdown', e => { if (!quickEl.hidden && !e.target.closest('#quick')) closeQuick(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuick(); });
+  addEventListener('scroll', closeQuick, true);
+  addEventListener('resize', closeQuick);
 
   // semana: tocar el encabezado de un día o su botón "+ nota"
   $('#week-board').addEventListener('click', e => {
